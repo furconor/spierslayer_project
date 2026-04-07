@@ -80,6 +80,23 @@ static char* join_tokens(char **tokens, int start, int end) {
     return res;
 }
 
+// Helper to check for double spaces in raw names (Rule 2.4 Exception)
+static bool name_has_double_spaces(const char *line, char **tokens, int start, int end) {
+    const char *p = line;
+    // Find start of token[start]
+    for (int i = 0; i <= start; i++) {
+        while (*p == ' ') p++;
+        if (i < start) p += strlen(tokens[i]);
+    }
+    // Check segments between words
+    for (int i = start; i < end; i++) {
+        p += strlen(tokens[i]);
+        if (*p == ' ' && *(p+1) == ' ') return true; // Found double space "inside the name"
+        while (*p == ' ') p++;
+    }
+    return false;
+}
+
 void process_line(char *line) {
     int count;
     char **tokens = tokenize(line, &count);
@@ -89,175 +106,164 @@ void process_line(char *line) {
 
     // SENTENCE COMMANDS
     if (strcmp(tokens[0], "Ironclad") == 0 && count >= 3) {
-        // Ironclad gains ...
         if (strcmp(tokens[1], "gains") == 0) {
-            // Ironclad gains <n> gold
             if (count == 4 && strcmp(tokens[3], "gold") == 0) {
-                if (is_positive_integer(tokens[2])) {
-                    gain_gold(atoi(tokens[2]));
-                    printf("Gold obtained\n");
-                    valid = true;
-                }
+                if (is_positive_integer(tokens[2])) { gain_gold(atoi(tokens[2])); printf("Gold obtained\n"); valid = true; }
             }
-            // Ironclad gains card <name>
             else if (count >= 4 && strcmp(tokens[2], "card") == 0) {
-                char *name = join_tokens(tokens, 3, count - 1);
-                if (is_valid_name(name)) {
-                    gain_card(name);
-                    printf("Card added: %s\n", name);
-                    valid = true;
+                if (!name_has_double_spaces(line, tokens, 3, count - 1)) {
+                    char *name = join_tokens(tokens, 3, count - 1);
+                    if (is_valid_name(name)) { gain_card(name); printf("Card added: %s\n", name); valid = true; }
+                    free(name);
                 }
-                free(name);
             }
-            // Ironclad gains relic <name>
             else if (count >= 4 && strcmp(tokens[2], "relic") == 0) {
-                char *name = join_tokens(tokens, 3, count - 1);
-                if (is_valid_name(name)) {
-                    if (gain_relic(name)) printf("Relic obtained: %s\n", name);
-                    else printf("Already has relic: %s\n", name);
-                    valid = true;
+                if (!name_has_double_spaces(line, tokens, 3, count - 1)) {
+                    char *name = join_tokens(tokens, 3, count - 1);
+                    if (is_valid_name(name)) {
+                        if (gain_relic(name)) printf("Relic obtained: %s\n", name);
+                        else printf("Already has relic: %s\n", name);
+                        valid = true;
+                    }
+                    free(name);
                 }
-                free(name);
             }
-            // Ironclad gains potion <name>
             else if (count >= 4 && strcmp(tokens[2], "potion") == 0) {
-                char *name = join_tokens(tokens, 3, count - 1);
-                if (is_valid_name(name)) {
-                    if (gain_potion(name)) printf("Potion obtained: %s\n", name);
-                    else printf("Potion belt is full\n");
-                    valid = true;
+                if (!name_has_double_spaces(line, tokens, 3, count - 1)) {
+                    char *name = join_tokens(tokens, 3, count - 1);
+                    if (is_valid_name(name)) {
+                        if (gain_potion(name)) printf("Potion obtained: %s\n", name);
+                        else printf("Potion belt is full\n");
+                        valid = true;
+                    }
+                    free(name);
                 }
-                free(name);
             }
-            // Ironclad gains <n> max hp
             else if (count == 5 && strcmp(tokens[3], "max") == 0 && strcmp(tokens[4], "hp") == 0) {
-                if (is_positive_integer(tokens[2])) {
-                    world.max_hp += atoi(tokens[2]);
-                    printf("Max health increased to %d\n", world.max_hp);
-                    valid = true;
-                }
+                if (is_positive_integer(tokens[2])) { world.max_hp += atoi(tokens[2]); printf("Max health increased to %d\n", world.max_hp); valid = true; }
             }
         }
-        // Ironclad buys ... for <n> gold
         else if (strcmp(tokens[1], "buys") == 0 && count >= 6 && strcmp(tokens[count-1], "gold") == 0 && strcmp(tokens[count-2], "for") == 0) {
             int price_idx = count - 3;
             if (is_positive_integer(tokens[price_idx])) {
                 int price = atoi(tokens[price_idx]);
                 if (strcmp(tokens[2], "card") == 0) {
-                    char *name = join_tokens(tokens, 3, price_idx - 1);
-                    if (is_valid_name(name)) {
-                        if (world.gold < price) printf("Not enough gold\n");
-                        else { world.gold -= price; gain_card(name); printf("Card added: %s\n", name); }
-                        valid = true;
+                    if (!name_has_double_spaces(line, tokens, 3, price_idx - 1)) {
+                        char *name = join_tokens(tokens, 3, price_idx - 1);
+                        if (is_valid_name(name)) {
+                            if (world.gold < price) printf("Not enough gold\n");
+                            else { world.gold -= price; gain_card(name); printf("Card added: %s\n", name); }
+                            valid = true;
+                        }
+                        free(name);
                     }
-                    free(name);
                 } else if (strcmp(tokens[2], "relic") == 0) {
-                    char *name = join_tokens(tokens, 3, price_idx - 1);
-                    if (is_valid_name(name)) {
-                        if (world.gold < price) printf("Not enough gold\n");
-                        else {
-                            // Check item constraint before deducting gold
-                            bool already = false;
-                            RelicNode *r = world.relics; while(r){if(strcmp(r->name, name)==0){already=true;break;}r=r->next;}
-                            if (already) printf("Already has relic: %s\n", name);
-                            else { world.gold -= price; gain_relic(name); printf("Relic obtained: %s\n", name); }
+                    if (!name_has_double_spaces(line, tokens, 3, price_idx - 1)) {
+                        char *name = join_tokens(tokens, 3, price_idx - 1);
+                        if (is_valid_name(name)) {
+                            if (world.gold < price) printf("Not enough gold\n");
+                            else {
+                                bool already = false; RelicNode *r = world.relics; while(r){if(strcmp(r->name, name)==0){already=true;break;}r=r->next;}
+                                if (already) printf("Already has relic: %s\n", name);
+                                else { world.gold -= price; gain_relic(name); printf("Relic obtained: %s\n", name); }
+                            }
+                            valid = true;
                         }
+                        free(name);
+                    }
+                } else if (strcmp(tokens[2], "potion") == 0) {
+                    if (!name_has_double_spaces(line, tokens, 3, price_idx - 1)) {
+                        char *name = join_tokens(tokens, 3, price_idx - 1);
+                        if (is_valid_name(name)) {
+                            if (world.gold < price) printf("Not enough gold\n");
+                            else {
+                                if (world.potion_count >= MAX_POTIONS) printf("Potion belt is full\n");
+                                else { world.gold -= price; gain_potion(name); printf("Potion obtained: %s\n", name); }
+                            }
+                            valid = true;
+                        }
+                        free(name);
+                    }
+                }
+            }
+        }
+        else if (strcmp(tokens[1], "removes") == 0 && count >= 4) {
+            if (strcmp(tokens[2], "card") == 0) {
+                if (!name_has_double_spaces(line, tokens, 3, count - 1)) {
+                    char *name = join_tokens(tokens, 3, count - 1);
+                    if (is_valid_name(name)) {
+                        if (remove_card(name, false)) printf("Card removed: %s\n", name);
+                        else printf("Card not found: %s\n", name);
                         valid = true;
                     }
                     free(name);
-                } else if (strcmp(tokens[2], "potion") == 0) {
-                    char *name = join_tokens(tokens, 3, price_idx - 1);
+                }
+            } else if (count >= 5 && strcmp(tokens[2], "upgraded") == 0 && strcmp(tokens[3], "card") == 0) {
+                if (!name_has_double_spaces(line, tokens, 4, count - 1)) {
+                    char *name = join_tokens(tokens, 4, count - 1);
                     if (is_valid_name(name)) {
-                        if (world.gold < price) printf("Not enough gold\n");
-                        else {
-                            if (world.potion_count >= MAX_POTIONS) printf("Potion belt is full\n");
-                            else { world.gold -= price; gain_potion(name); printf("Potion obtained: %s\n", name); }
-                        }
+                        if (remove_card(name, true)) printf("Upgraded card removed: %s\n", name);
+                        else printf("Upgraded card not found: %s\n", name);
                         valid = true;
                     }
                     free(name);
                 }
             }
         }
-        // Ironclad removes ...
-        else if (strcmp(tokens[1], "removes") == 0 && count >= 4) {
-            if (strcmp(tokens[2], "card") == 0) {
+        else if (count >= 4 && strcmp(tokens[1], "upgrades") == 0 && strcmp(tokens[2], "card") == 0) {
+            if (!name_has_double_spaces(line, tokens, 3, count - 1)) {
                 char *name = join_tokens(tokens, 3, count - 1);
                 if (is_valid_name(name)) {
-                    if (remove_card(name, false)) printf("Card removed: %s\n", name);
+                    if (upgrade_card(name)) printf("Card upgraded: %s\n", name);
                     else printf("Card not found: %s\n", name);
                     valid = true;
                 }
                 free(name);
-            } else if (count >= 5 && strcmp(tokens[2], "upgraded") == 0 && strcmp(tokens[3], "card") == 0) {
-                char *name = join_tokens(tokens, 4, count - 1);
-                if (is_valid_name(name)) {
-                    if (remove_card(name, true)) printf("Upgraded card removed: %s\n", name);
-                    else printf("Upgraded card not found: %s\n", name);
-                    valid = true;
-                }
-                free(name);
             }
         }
-        // Ironclad upgrades card <name>
-        else if (count >= 4 && strcmp(tokens[1], "upgrades") == 0 && strcmp(tokens[2], "card") == 0) {
-            char *name = join_tokens(tokens, 3, count - 1);
-            if (is_valid_name(name)) {
-                if (upgrade_card(name)) printf("Card upgraded: %s\n", name);
-                else printf("Card not found: %s\n", name);
-                valid = true;
-            }
-            free(name);
-        }
-        // Ironclad enters <room> room
         else if (count == 4 && strcmp(tokens[1], "enters") == 0 && strcmp(tokens[3], "room") == 0) {
             RoomType rt = str_to_room_type(tokens[2]);
-            if (rt != ROOM_NONE) {
-                enter_room(rt);
-                printf("Entered %s room\n", tokens[2]);
-                valid = true;
-            }
+            if (rt != ROOM_NONE) { enter_room(rt); printf("Entered %s room\n", tokens[2]); valid = true; }
         }
-        // Ironclad learns <type> <name> is effective against <enemy>
         else if (strcmp(tokens[1], "learns") == 0 && count >= 7) {
             char *type = tokens[2];
             if (strcmp(type, "card") == 0 || strcmp(type, "relic") == 0 || strcmp(type, "potion") == 0) {
-                // Find "is effective against" which is 3 words
                 int idx = -1;
                 for (int i = 4; i < count - 4; i++) {
-                    if (strcmp(tokens[i], "is") == 0 && strcmp(tokens[i+1], "effective") == 0 && strcmp(tokens[i+2], "against") == 0) {
-                        idx = i; break;
-                    }
+                    if (strcmp(tokens[i], "is") == 0 && strcmp(tokens[i+1], "effective") == 0 && strcmp(tokens[i+2], "against") == 0) { idx = i; break; }
                 }
                 if (idx != -1) {
-                    char *name = join_tokens(tokens, 3, idx - 1);
-                    char *enemy = join_tokens(tokens, idx + 3, count - 1);
-                    if (is_valid_name(name) && is_valid_name(enemy)) {
-                        int res = record_effectiveness(enemy, type, name);
-                        if (res == 1) printf("Codex entry created: %s\n", enemy);
-                        else if (res == 2) printf("Codex entry updated: %s\n", enemy);
-                        else printf("Effectiveness already noted\n");
-                        valid = true;
+                    if (!name_has_double_spaces(line, tokens, 3, idx - 1) && !name_has_double_spaces(line, tokens, idx + 3, count - 1)) {
+                        char *name = join_tokens(tokens, 3, idx - 1); char *enemy = join_tokens(tokens, idx + 3, count - 1);
+                        if (is_valid_name(name) && is_valid_name(enemy)) {
+                            int res = record_effectiveness(enemy, type, name);
+                            if (res == 1) printf("Codex entry created: %s\n", enemy);
+                            else if (res == 2) printf("Codex entry updated: %s\n", enemy);
+                            else printf("Effectiveness already noted\n");
+                            valid = true;
+                        }
+                        free(name); free(enemy);
                     }
-                    free(name); free(enemy);
                 }
             }
         }
-        // Ironclad fights <enemy> [for <n> gold]
         else if (strcmp(tokens[1], "fights") == 0) {
             if (count >= 5 && strcmp(tokens[count-3], "for") == 0 && strcmp(tokens[count-1], "gold") == 0) {
                 if (is_positive_integer(tokens[count-2])) {
-                    char *enemy = join_tokens(tokens, 2, count - 4);
-                    if (is_valid_name(enemy)) { fight(enemy, atoi(tokens[count-2])); valid = true; }
-                    free(enemy);
+                    if (!name_has_double_spaces(line, tokens, 2, count - 4)) {
+                        char *enemy = join_tokens(tokens, 2, count - 4);
+                        if (is_valid_name(enemy)) { fight(enemy, atoi(tokens[count-2])); valid = true; }
+                        free(enemy);
+                    }
                 }
             } else {
-                char *enemy = join_tokens(tokens, 2, count - 1);
-                if (is_valid_name(enemy)) { fight(enemy, 0); valid = true; }
-                free(enemy);
+                if (!name_has_double_spaces(line, tokens, 2, count - 1)) {
+                    char *enemy = join_tokens(tokens, 2, count - 1);
+                    if (is_valid_name(enemy)) { fight(enemy, 0); valid = true; }
+                    free(enemy);
+                }
             }
         }
-        // Ironclad heals/takes ...
         else if (count == 4 && strcmp(tokens[3], "hp") == 0 && strcmp(tokens[1], "heals") == 0) {
             if (is_positive_integer(tokens[2])) {
                 world.hp += atoi(tokens[2]); if (world.hp > world.max_hp) world.hp = world.max_hp;
@@ -269,74 +275,79 @@ void process_line(char *line) {
                 printf("Ironclad health drops to %d\n", world.hp); valid = true;
             }
         }
-        // Ironclad discards potion <name>
         else if (count >= 4 && strcmp(tokens[1], "discards") == 0 && strcmp(tokens[2], "potion") == 0) {
-            char *name = join_tokens(tokens, 3, count - 1);
-            if (is_valid_name(name)) {
-                bool found = false;
-                for (int i = 0; i < world.potion_count; i++) {
-                    if (strcmp(world.potions[i].name, name) == 0) {
-                        free(world.potions[i].name);
-                        for (int j = i; j < world.potion_count - 1; j++) world.potions[j] = world.potions[j+1];
-                        world.potion_count--; printf("Potion discarded: %s\n", name); found = true; break;
+            if (!name_has_double_spaces(line, tokens, 3, count - 1)) {
+                char *name = join_tokens(tokens, 3, count - 1);
+                if (is_valid_name(name)) {
+                    bool found = false;
+                    for (int i = 0; i < world.potion_count; i++) {
+                        if (strcmp(world.potions[i].name, name) == 0) {
+                            free(world.potions[i].name); for (int j = i; j < world.potion_count - 1; j++) world.potions[j] = world.potions[j+1];
+                            world.potion_count--; printf("Potion discarded: %s\n", name); found = true; break;
+                        }
                     }
+                    if (!found) printf("Potion not found: %s\n", name);
+                    valid = true;
                 }
-                if (!found) printf("Potion not found: %s\n", name);
-                valid = true;
+                free(name);
             }
-            free(name);
         }
-        // Ironclad sells ... for <n> gold
         else if (strcmp(tokens[1], "sells") == 0 && count >= 6 && strcmp(tokens[count-1], "gold") == 0 && strcmp(tokens[count-2], "for") == 0) {
             int price_idx = count - 3;
             if (is_positive_integer(tokens[price_idx])) {
                 int price = atoi(tokens[price_idx]);
                 if (strcmp(tokens[2], "card") == 0) {
-                    char *name = join_tokens(tokens, 3, price_idx - 1);
-                    if (is_valid_name(name)) {
-                        if (remove_card(name, false)) { world.gold += price; printf("Card sold: %s\n", name); }
-                        else printf("Card not found: %s\n", name);
-                        valid = true;
-                    }
-                    free(name);
-                } else if (count >= 7 && strcmp(tokens[2], "upgraded") == 0 && strcmp(tokens[3], "card") == 0) {
-                    char *name = join_tokens(tokens, 4, price_idx - 1);
-                    if (is_valid_name(name)) {
-                        if (remove_card(name, true)) { world.gold += price; printf("Upgraded card sold: %s\n", name); }
-                        else printf("Upgraded card not found: %s\n", name);
-                        valid = true;
-                    }
-                    free(name);
-                } else if (strcmp(tokens[2], "potion") == 0) {
-                    char *name = join_tokens(tokens, 3, price_idx - 1);
-                    if (is_valid_name(name)) {
-                        bool found = false;
-                        for (int i = 0; i < world.potion_count; i++) {
-                            if (strcmp(world.potions[i].name, name) == 0) {
-                                free(world.potions[i].name);
-                                for (int j = i; j < world.potion_count - 1; j++) world.potions[j] = world.potions[j+1];
-                                world.potion_count--; world.gold += price; printf("Potion sold: %s\n", name); found = true; break;
-                            }
+                    if (!name_has_double_spaces(line, tokens, 3, price_idx - 1)) {
+                        char *name = join_tokens(tokens, 3, price_idx - 1);
+                        if (is_valid_name(name)) {
+                            if (remove_card(name, false)) { world.gold += price; printf("Card sold: %s\n", name); }
+                            else printf("Card not found: %s\n", name);
+                            valid = true;
                         }
-                        if (!found) printf("Potion not found: %s\n", name);
-                        valid = true;
+                        free(name);
                     }
-                    free(name);
+                } else if (count >= 7 && strcmp(tokens[2], "upgraded") == 0 && strcmp(tokens[3], "card") == 0) {
+                    if (!name_has_double_spaces(line, tokens, 4, price_idx - 1)) {
+                        char *name = join_tokens(tokens, 4, price_idx - 1);
+                        if (is_valid_name(name)) {
+                            if (remove_card(name, true)) { world.gold += price; printf("Upgraded card sold: %s\n", name); }
+                            else printf("Upgraded card not found: %s\n", name);
+                            valid = true;
+                        }
+                        free(name);
+                    }
+                } else if (strcmp(tokens[2], "potion") == 0) {
+                    if (!name_has_double_spaces(line, tokens, 3, price_idx - 1)) {
+                        char *name = join_tokens(tokens, 3, price_idx - 1);
+                        if (is_valid_name(name)) {
+                            bool found = false;
+                            for (int i = 0; i < world.potion_count; i++) {
+                                if (strcmp(world.potions[i].name, name) == 0) {
+                                    free(world.potions[i].name); for (int j = i; j < world.potion_count - 1; j++) world.potions[j] = world.potions[j+1];
+                                    world.potion_count--; world.gold += price; printf("Potion sold: %s\n", name); found = true; break;
+                                }
+                            }
+                            if (!found) printf("Potion not found: %s\n", name);
+                            valid = true;
+                        }
+                        free(name);
+                    }
                 }
             }
         }
-        // Ironclad marks card <name> as exhaust
         else if (count >= 6 && strcmp(tokens[1], "marks") == 0 && strcmp(tokens[2], "card") == 0 && strcmp(tokens[count-2], "as") == 0 && strcmp(tokens[count-1], "exhaust") == 0) {
-            char *name = join_tokens(tokens, 3, count - 3);
-            if (is_valid_name(name)) {
-                if (is_exhaust(name)) printf("Card already exhausts: %s\n", name);
-                else { mark_exhaust(name); printf("Card marked as exhaust: %s\n", name); }
-                valid = true;
+            if (!name_has_double_spaces(line, tokens, 3, count - 3)) {
+                char *name = join_tokens(tokens, 3, count - 3);
+                if (is_valid_name(name)) {
+                    if (is_exhaust(name)) printf("Card already exhausts: %s\n", name);
+                    else { mark_exhaust(name); printf("Card marked as exhaust: %s\n", name); }
+                    valid = true;
+                }
+                free(name);
             }
-            free(name);
         }
     }
-    // QUERY COMMANDS (End with ?)
+    // QUERY COMMANDS
     else if (count >= 2 && strcmp(tokens[count-1], "?") == 0) {
         if (count == 3 && strcmp(tokens[0], "Total") == 0 && strcmp(tokens[1], "gold") == 0) { query_gold(); valid = true; }
         else if (count == 2 && strcmp(tokens[0], "Floor") == 0) { query_floor(); valid = true; }
@@ -348,13 +359,21 @@ void process_line(char *line) {
         else if (count == 2 && strcmp(tokens[0], "Potions") == 0) { query_potions(); valid = true; }
         else if (count == 2 && strcmp(tokens[0], "Exhausts") == 0) { query_exhausts(); valid = true; }
         else if (count >= 4 && strcmp(tokens[0], "Total") == 0 && strcmp(tokens[1], "card") == 0) {
-            char *name = join_tokens(tokens, 2, count - 2); if (is_valid_name(name)) { printf("%d\n", get_total_card_count(name)); valid = true; } free(name);
+            if (!name_has_double_spaces(line, tokens, 2, count - 2)) {
+                char *name = join_tokens(tokens, 2, count - 2); if (is_valid_name(name)) { printf("%d\n", get_total_card_count(name)); valid = true; } free(name);
+            }
         } else if (count >= 5 && strcmp(tokens[0], "Total") == 0 && strcmp(tokens[1], "upgraded") == 0 && strcmp(tokens[2], "card") == 0) {
-            char *name = join_tokens(tokens, 3, count - 2); if (is_valid_name(name)) { printf("%d\n", get_upgraded_card_count(name)); valid = true; } free(name);
+            if (!name_has_double_spaces(line, tokens, 3, count - 2)) {
+                char *name = join_tokens(tokens, 3, count - 2); if (is_valid_name(name)) { printf("%d\n", get_upgraded_card_count(name)); valid = true; } free(name);
+            }
         } else if (count >= 6 && strcmp(tokens[0], "What") == 0 && strcmp(tokens[1], "is") == 0 && strcmp(tokens[2], "effective") == 0 && strcmp(tokens[3], "against") == 0) {
-            char *enemy = join_tokens(tokens, 4, count - 2); if (is_valid_name(enemy)) { query_effective(enemy); valid = true; } free(enemy);
+            if (!name_has_double_spaces(line, tokens, 4, count - 2)) {
+                char *enemy = join_tokens(tokens, 4, count - 2); if (is_valid_name(enemy)) { query_effective(enemy); valid = true; } free(enemy);
+            }
         } else if (count >= 3 && strcmp(tokens[0], "Defeated") == 0) {
-            char *enemy = join_tokens(tokens, 1, count - 2); if (is_valid_name(enemy)) { query_defeated(enemy); valid = true; } free(enemy);
+            if (!name_has_double_spaces(line, tokens, 1, count - 2)) {
+                char *enemy = join_tokens(tokens, 1, count - 2); if (is_valid_name(enemy)) { query_defeated(enemy); valid = true; } free(enemy);
+            }
         }
     }
 
